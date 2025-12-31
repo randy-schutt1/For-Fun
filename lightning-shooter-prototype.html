@@ -1,0 +1,1087 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lightning Shooter Prototype</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            background: linear-gradient(135deg, #0a0e27 0%, #1a1f3a 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+        
+        #gameContainer {
+            position: relative;
+            border: 3px solid #00ffff;
+            box-shadow: 0 0 30px rgba(0, 255, 255, 0.5);
+        }
+        
+        canvas {
+            background: radial-gradient(ellipse at center, #0a1628 0%, #050811 100%);
+            display: block;
+            cursor: crosshair;
+        }
+        
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: #00ffff;
+            font-size: 18px;
+            text-shadow: 0 0 10px rgba(0, 255, 255, 0.8);
+            pointer-events: none;
+        }
+        
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #ff00ff;
+            font-size: 48px;
+            text-align: center;
+            display: none;
+            text-shadow: 0 0 20px rgba(255, 0, 255, 0.8);
+        }
+        
+        .stat {
+            margin: 5px 0;
+            display: flex;
+            align-items: center;
+        }
+        
+        .powerBar {
+            width: 200px;
+            height: 20px;
+            border: 2px solid #00ffff;
+            background: rgba(0, 0, 0, 0.5);
+            margin-left: 10px;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .powerFill {
+            height: 100%;
+            background: linear-gradient(90deg, #00ffff, #00ff00);
+            transition: width 0.3s;
+            box-shadow: 0 0 10px rgba(0, 255, 0, 0.5);
+        }
+        
+        .healthBar {
+            width: 200px;
+            height: 20px;
+            border: 2px solid #ff00ff;
+            background: rgba(0, 0, 0, 0.5);
+            margin-left: 10px;
+            position: relative;
+            overflow: hidden;
+        }
+        
+        .healthFill {
+            height: 100%;
+            background: linear-gradient(90deg, #ff00ff, #ff0066);
+            transition: width 0.3s;
+            box-shadow: 0 0 10px rgba(255, 0, 102, 0.5);
+        }
+        
+        #instructions {
+            position: absolute;
+            bottom: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: #00ffff;
+            text-align: center;
+            font-size: 14px;
+            text-shadow: 0 0 5px rgba(0, 255, 255, 0.8);
+        }
+        
+        button {
+            background: linear-gradient(135deg, #00ffff, #00ff00);
+            border: none;
+            color: #000;
+            padding: 10px 20px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 20px;
+            border-radius: 5px;
+            box-shadow: 0 0 20px rgba(0, 255, 255, 0.5);
+            transition: transform 0.2s;
+        }
+        
+        button:hover {
+            transform: scale(1.1);
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="1000" height="600"></canvas>
+        <div id="ui">
+            <div class="stat">
+                Score: <span id="score">0</span>
+            </div>
+            <div class="stat" style="color: #ffff00;">
+                High Score: <span id="highScore">0</span>
+            </div>
+            <div class="stat">
+                Wave: <span id="wave">1</span>
+            </div>
+            <div class="stat" id="comboDisplay" style="color: #ff00ff; display: none;">
+                Combo x<span id="combo">0</span>
+            </div>
+            <div class="stat">
+                Power: 
+                <div class="powerBar">
+                    <div class="powerFill" id="powerFill" style="width: 100%"></div>
+                </div>
+            </div>
+            <div class="stat">
+                Health: 
+                <div class="healthBar">
+                    <div class="healthFill" id="healthFill" style="width: 100%"></div>
+                </div>
+            </div>
+        </div>
+        <div id="gameOver">
+            GAME OVER
+            <br>
+            <div style="font-size: 24px; margin: 10px 0;">
+                Final Score: <span id="finalScore">0</span>
+            </div>
+            <div style="font-size: 20px; margin: 10px 0; color: #00ffff;">
+                <span id="highScoreMessage"></span>
+            </div>
+            <button onclick="restartGame()">Restart</button>
+        </div>
+        <div id="instructions">
+            WASD: Move | Mouse/Space: Shoot | X: EMP Blast | N: Surge Shield
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        
+        // Game state
+        let gameRunning = true;
+        let score = 0;
+        let highScore = localStorage.getItem('lightningShooterHighScore') || 0;
+        let wave = 1;
+        let waveEnemies = 5;
+        let enemiesRemaining = 0;
+        let waveTimer = 0;
+        let particles = [];
+        let powerUps = [];
+        let combo = 0;
+        let comboTimer = 0;
+        let lightningChains = [];
+        
+        // Player object
+        const player = {
+            x: canvas.width / 2,
+            y: canvas.height / 2,
+            radius: 20,
+            speed: 5,
+            power: 100,
+            maxPower: 100,
+            health: 100,
+            maxHealth: 100,
+            empCooldown: 0,
+            shieldCooldown: 0,
+            shieldActive: false,
+            shieldDuration: 0
+        };
+        
+        // Input handling
+        const keys = {};
+        const mouse = { x: 0, y: 0, clicked: false };
+        
+        // Game objects arrays
+        const bullets = [];
+        const enemies = [];
+        const enemyBullets = [];
+        const powerCells = [];
+        
+        // Score functions
+        function addScore(points) {
+            // Apply combo multiplier
+            const comboMultiplier = Math.min(combo, 10); // Max 10x multiplier
+            const totalPoints = points * (comboMultiplier > 0 ? comboMultiplier : 1);
+            score += totalPoints;
+            
+            // Check for high score
+            if (score > highScore) {
+                highScore = score;
+                localStorage.setItem('lightningShooterHighScore', highScore);
+            }
+            
+            // Show floating score text
+            particles.push(new ScoreParticle(player.x, player.y - 30, `+${totalPoints}`));
+        }
+        
+        class ScoreParticle {
+            constructor(x, y, text) {
+                this.x = x;
+                this.y = y;
+                this.text = text;
+                this.life = 1;
+                this.velocity = -2;
+            }
+            
+            update() {
+                this.y += this.velocity;
+                this.life -= 0.02;
+            }
+            
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = '#ffff00';
+                ctx.font = 'bold 20px Arial';
+                ctx.textAlign = 'center';
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = '#ffff00';
+                ctx.fillText(this.text, this.x, this.y);
+                ctx.restore();
+            }
+        }
+        
+        // Lightning Chain class
+        class LightningChain {
+            constructor(x1, y1, x2, y2) {
+                this.x1 = x1;
+                this.y1 = y1;
+                this.x2 = x2;
+                this.y2 = y2;
+                this.life = 1;
+                this.segments = [];
+                this.generateSegments();
+            }
+            
+            generateSegments() {
+                const dx = this.x2 - this.x1;
+                const dy = this.y2 - this.y1;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                const segments = Math.floor(distance / 20);
+                
+                this.segments = [];
+                for (let i = 0; i <= segments; i++) {
+                    const progress = i / segments;
+                    const x = this.x1 + dx * progress;
+                    const y = this.y1 + dy * progress;
+                    // Add random offset for lightning effect
+                    const offset = i > 0 && i < segments ? 10 : 0;
+                    this.segments.push({
+                        x: x + (Math.random() - 0.5) * offset,
+                        y: y + (Math.random() - 0.5) * offset
+                    });
+                }
+            }
+            
+            update() {
+                this.life -= 0.05;
+                // Regenerate for flickering effect
+                if (Math.random() < 0.3) {
+                    this.generateSegments();
+                }
+            }
+            
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.life;
+                ctx.strokeStyle = '#00ffff';
+                ctx.lineWidth = 3;
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = '#00ffff';
+                
+                ctx.beginPath();
+                ctx.moveTo(this.segments[0].x, this.segments[0].y);
+                for (let i = 1; i < this.segments.length; i++) {
+                    ctx.lineTo(this.segments[i].x, this.segments[i].y);
+                }
+                ctx.stroke();
+                
+                // Brighter core
+                ctx.strokeStyle = '#ffffff';
+                ctx.lineWidth = 1;
+                ctx.globalAlpha = this.life * 0.8;
+                ctx.beginPath();
+                ctx.moveTo(this.segments[0].x, this.segments[0].y);
+                for (let i = 1; i < this.segments.length; i++) {
+                    ctx.lineTo(this.segments[i].x, this.segments[i].y);
+                }
+                ctx.stroke();
+                
+                ctx.restore();
+            }
+        }
+        
+        // Chain lightning function
+        function createChainLightning(startX, startY, chainCount = 3, chainRange = 150, damage = 5) {
+            const chainedEnemies = [];
+            let currentX = startX;
+            let currentY = startY;
+            let chainsRemaining = chainCount;
+            
+            while (chainsRemaining > 0 && enemies.length > 0) {
+                // Find nearest enemy within range that hasn't been chained yet
+                let nearestEnemy = null;
+                let nearestDistance = chainRange;
+                
+                enemies.forEach(enemy => {
+                    if (!chainedEnemies.includes(enemy)) {
+                        const dx = enemy.x - currentX;
+                        const dy = enemy.y - currentY;
+                        const distance = Math.sqrt(dx * dx + dy * dy);
+                        
+                        if (distance < nearestDistance) {
+                            nearestDistance = distance;
+                            nearestEnemy = enemy;
+                        }
+                    }
+                });
+                
+                if (nearestEnemy) {
+                    // Create lightning visual
+                    lightningChains.push(new LightningChain(currentX, currentY, nearestEnemy.x, nearestEnemy.y));
+                    
+                    // Damage the enemy
+                    nearestEnemy.takeDamage(damage);
+                    
+                    // Add to chained list
+                    chainedEnemies.push(nearestEnemy);
+                    
+                    // Create impact particles
+                    for (let i = 0; i < 5; i++) {
+                        particles.push(new Particle(
+                            nearestEnemy.x, nearestEnemy.y, '#00ffff',
+                            { x: Math.random() * 6 - 3, y: Math.random() * 6 - 3 }
+                        ));
+                    }
+                    
+                    // Check if enemy died from chain lightning
+                    if (nearestEnemy.health <= 0) {
+                        const eIndex = enemies.indexOf(nearestEnemy);
+                        if (eIndex > -1) {
+                            // Create explosion
+                            for (let i = 0; i < 10; i++) {
+                                particles.push(new Particle(
+                                    nearestEnemy.x, nearestEnemy.y, nearestEnemy.color,
+                                    { x: Math.random() * 8 - 4, y: Math.random() * 8 - 4 }
+                                ));
+                            }
+                            
+                            // Drop power cell
+                            powerCells.push(new PowerCell(nearestEnemy.x, nearestEnemy.y, nearestEnemy.powerDrop));
+                            
+                            // Add score for chain kill
+                            combo++;
+                            comboTimer = 120;
+                            addScore(nearestEnemy.scoreValue);
+                            
+                            enemies.splice(eIndex, 1);
+                            enemiesRemaining--;
+                            
+                            // Start new chain from this position if enemy died
+                            currentX = nearestEnemy.x;
+                            currentY = nearestEnemy.y;
+                            chainsRemaining++; // Bonus chain for kill
+                        }
+                    } else {
+                        // Continue chain from this enemy
+                        currentX = nearestEnemy.x;
+                        currentY = nearestEnemy.y;
+                    }
+                    
+                    chainsRemaining--;
+                } else {
+                    break; // No more enemies in range
+                }
+            }
+        }
+        
+        // Input event listeners
+        document.addEventListener('keydown', (e) => {
+            if (e.key === ' ' || e.key === 'Spacebar') {
+                e.preventDefault(); // Prevent page scroll
+                keys['space'] = true;
+            } else {
+                keys[e.key.toLowerCase()] = true;
+            }
+        });
+        
+        document.addEventListener('keyup', (e) => {
+            if (e.key === ' ' || e.key === 'Spacebar') {
+                e.preventDefault();
+                keys['space'] = false;
+            } else {
+                keys[e.key.toLowerCase()] = false;
+            }
+        });
+        
+        canvas.addEventListener('mousemove', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            mouse.x = e.clientX - rect.left;
+            mouse.y = e.clientY - rect.top;
+        });
+        
+        canvas.addEventListener('mousedown', (e) => {
+            if (e.button === 0) mouse.clicked = true;
+        });
+        
+        canvas.addEventListener('mouseup', (e) => {
+            if (e.button === 0) mouse.clicked = false;
+        });
+        
+        canvas.addEventListener('contextmenu', (e) => {
+            e.preventDefault();
+        });
+        
+        // Particle system
+        class Particle {
+            constructor(x, y, color, velocity) {
+                this.x = x;
+                this.y = y;
+                this.color = color;
+                this.velocity = velocity;
+                this.life = 1;
+                this.decay = 0.02;
+                this.size = Math.random() * 3 + 1;
+            }
+            
+            update() {
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+                this.life -= this.decay;
+                this.velocity.x *= 0.98;
+                this.velocity.y *= 0.98;
+            }
+            
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.shadowBlur = 10;
+                ctx.shadowColor = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+        }
+        
+        // Bullet class
+        class Bullet {
+            constructor(x, y, targetX, targetY, isEnemy = false) {
+                this.x = x;
+                this.y = y;
+                this.radius = isEnemy ? 4 : 6;
+                const angle = Math.atan2(targetY - y, targetX - x);
+                this.velocity = {
+                    x: Math.cos(angle) * (isEnemy ? 3 : 10),
+                    y: Math.sin(angle) * (isEnemy ? 3 : 10)
+                };
+                this.isEnemy = isEnemy;
+                this.damage = isEnemy ? 10 : 10;
+            }
+            
+            update() {
+                this.x += this.velocity.x;
+                this.y += this.velocity.y;
+                
+                // Create trail
+                particles.push(new Particle(
+                    this.x, this.y,
+                    this.isEnemy ? '#ff00ff' : '#00ffff',
+                    { x: Math.random() * 2 - 1, y: Math.random() * 2 - 1 }
+                ));
+            }
+            
+            draw() {
+                ctx.fillStyle = this.isEnemy ? '#ff00ff' : '#00ffff';
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = this.isEnemy ? '#ff00ff' : '#00ffff';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+            
+            isOffScreen() {
+                return this.x < 0 || this.x > canvas.width || 
+                       this.y < 0 || this.y > canvas.height;
+            }
+        }
+        
+        // Enemy class
+        class Enemy {
+            constructor(type = 'basic') {
+                this.type = type;
+                this.radius = type === 'basic' ? 15 : type === 'shooter' ? 20 : 25;
+                this.health = type === 'basic' ? 10 : type === 'shooter' ? 30 : 50;
+                this.maxHealth = this.health;
+                this.speed = type === 'basic' ? 2 : type === 'shooter' ? 1 : 1.5;
+                this.damage = type === 'basic' ? 10 : type === 'shooter' ? 15 : 20;
+                this.scoreValue = type === 'basic' ? 10 : type === 'shooter' ? 30 : 50;
+                this.powerDrop = type === 'basic' ? 5 : type === 'shooter' ? 10 : 15;
+                this.shootCooldown = 0;
+                this.color = type === 'basic' ? '#ff6600' : type === 'shooter' ? '#ff00ff' : '#ff0066';
+                
+                // Spawn from edge
+                const edge = Math.floor(Math.random() * 4);
+                switch(edge) {
+                    case 0: this.x = Math.random() * canvas.width; this.y = -this.radius; break;
+                    case 1: this.x = canvas.width + this.radius; this.y = Math.random() * canvas.height; break;
+                    case 2: this.x = Math.random() * canvas.width; this.y = canvas.height + this.radius; break;
+                    case 3: this.x = -this.radius; this.y = Math.random() * canvas.height; break;
+                }
+            }
+            
+            update() {
+                // Move towards player
+                const dx = player.x - this.x;
+                const dy = player.y - this.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                
+                if (distance > 0) {
+                    this.x += (dx / distance) * this.speed;
+                    this.y += (dy / distance) * this.speed;
+                }
+                
+                // Shooting enemies
+                if (this.type === 'shooter') {
+                    this.shootCooldown--;
+                    if (this.shootCooldown <= 0 && distance < 300) {
+                        enemyBullets.push(new Bullet(this.x, this.y, player.x, player.y, true));
+                        this.shootCooldown = 60;
+                    }
+                }
+            }
+            
+            draw() {
+                // Enemy body
+                ctx.fillStyle = this.color;
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Health bar
+                if (this.health < this.maxHealth) {
+                    ctx.fillStyle = 'rgba(255, 0, 0, 0.5)';
+                    ctx.fillRect(this.x - this.radius, this.y - this.radius - 10, this.radius * 2, 4);
+                    ctx.fillStyle = '#00ff00';
+                    ctx.fillRect(this.x - this.radius, this.y - this.radius - 10, 
+                                (this.health / this.maxHealth) * this.radius * 2, 4);
+                }
+                
+                ctx.shadowBlur = 0;
+            }
+            
+            takeDamage(damage) {
+                this.health -= damage;
+                // Damage particles
+                for (let i = 0; i < 5; i++) {
+                    particles.push(new Particle(
+                        this.x, this.y, this.color,
+                        { x: Math.random() * 6 - 3, y: Math.random() * 6 - 3 }
+                    ));
+                }
+            }
+        }
+        
+        // Power cell class
+        class PowerCell {
+            constructor(x, y, value) {
+                this.x = x;
+                this.y = y;
+                this.value = value;
+                this.radius = 10;
+                this.pulse = 0;
+            }
+            
+            update() {
+                this.pulse += 0.1;
+                // Float effect
+                this.y += Math.sin(this.pulse) * 0.5;
+                
+                // Attraction to player when close
+                const dx = player.x - this.x;
+                const dy = player.y - this.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                
+                if (distance < 100) {
+                    this.x += (dx / distance) * 3;
+                    this.y += (dy / distance) * 3;
+                }
+            }
+            
+            draw() {
+                ctx.fillStyle = '#00ff00';
+                ctx.shadowBlur = 15 + Math.sin(this.pulse) * 5;
+                ctx.shadowColor = '#00ff00';
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius + Math.sin(this.pulse) * 2, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+        }
+        
+        // Game functions
+        function shoot() {
+            if (player.power >= 1) {
+                bullets.push(new Bullet(player.x, player.y, mouse.x, mouse.y));
+                player.power -= 1;
+                
+                // Muzzle flash
+                for (let i = 0; i < 3; i++) {
+                    particles.push(new Particle(
+                        player.x, player.y, '#00ffff',
+                        { x: Math.random() * 4 - 2, y: Math.random() * 4 - 2 }
+                    ));
+                }
+            }
+        }
+        
+        function empBlast() {
+            player.power -= 25;
+            player.empCooldown = 600; // 10 seconds at 60fps
+            
+            // Visual effect
+            for (let i = 0; i < 50; i++) {
+                const angle = (Math.PI * 2 / 50) * i;
+                particles.push(new Particle(
+                    player.x, player.y, '#00ffff',
+                    { x: Math.cos(angle) * 10, y: Math.sin(angle) * 10 }
+                ));
+            }
+            
+            // Damage all enemies and clear enemy bullets
+            enemies.forEach(enemy => {
+                enemy.takeDamage(50);
+                // Create chain lightning from EMP affected enemies
+                if (enemy.health <= 0) {
+                    createChainLightning(enemy.x, enemy.y, 2, 100, 5);
+                }
+            });
+            enemyBullets.length = 0;
+        }
+        
+        function activateShield() {
+            if (player.shieldCooldown <= 0 && player.power >= 20 && !player.shieldActive) {
+                player.power -= 20;
+                player.shieldCooldown = 900; // 15 seconds
+                player.shieldActive = true;
+                player.shieldDuration = 300; // 5 seconds at 60fps
+                
+                // Visual feedback for activation
+                for (let i = 0; i < 20; i++) {
+                    const angle = (Math.PI * 2 / 20) * i;
+                    particles.push(new Particle(
+                        player.x, player.y, '#00ffff',
+                        { x: Math.cos(angle) * 5, y: Math.sin(angle) * 5 }
+                    ));
+                }
+            }
+        }
+        
+        function spawnWave() {
+            enemiesRemaining = waveEnemies;
+            for (let i = 0; i < waveEnemies; i++) {
+                setTimeout(() => {
+                    if (gameRunning) {
+                        const rand = Math.random();
+                        let type = 'basic';
+                        if (wave > 2 && rand > 0.7) type = 'shooter';
+                        if (wave > 4 && rand > 0.85) type = 'charger';
+                        enemies.push(new Enemy(type));
+                    }
+                }, i * 500);
+            }
+        }
+        
+        function checkCollisions() {
+            // Player bullets vs enemies
+            bullets.forEach((bullet, bIndex) => {
+                enemies.forEach((enemy, eIndex) => {
+                    const dx = bullet.x - enemy.x;
+                    const dy = bullet.y - enemy.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < bullet.radius + enemy.radius) {
+                        enemy.takeDamage(bullet.damage);
+                        bullets.splice(bIndex, 1);
+                        
+                        if (enemy.health <= 0) {
+                            // Create explosion
+                            for (let i = 0; i < 10; i++) {
+                                particles.push(new Particle(
+                                    enemy.x, enemy.y, enemy.color,
+                                    { x: Math.random() * 8 - 4, y: Math.random() * 8 - 4 }
+                                ));
+                            }
+                            
+                            // Create chain lightning from destroyed enemy
+                            createChainLightning(enemy.x, enemy.y, 3, 150, 7);
+                            
+                            // Drop power cell
+                            powerCells.push(new PowerCell(enemy.x, enemy.y, enemy.powerDrop));
+                            
+                            // Add score with combo
+                            combo++;
+                            comboTimer = 120; // 2 seconds to maintain combo
+                            addScore(enemy.scoreValue);
+                            
+                            enemies.splice(eIndex, 1);
+                            enemiesRemaining--;
+                            
+                            // Check for wave completion
+                            if (enemiesRemaining <= 0 && enemies.length === 0) {
+                                // Wave completion bonus
+                                addScore(100 * wave);
+                                wave++;
+                                waveEnemies += 2;
+                                waveTimer = 180; // 3 second break
+                            }
+                        }
+                    }
+                });
+            });
+            
+            // Enemy bullets vs player
+            if (!player.shieldActive) {
+                enemyBullets.forEach((bullet, index) => {
+                    const dx = bullet.x - player.x;
+                    const dy = bullet.y - player.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < bullet.radius + player.radius) {
+                        player.health -= bullet.damage;
+                        enemyBullets.splice(index, 1);
+                        
+                        // Damage effect
+                        for (let i = 0; i < 5; i++) {
+                            particles.push(new Particle(
+                                player.x, player.y, '#ff0000',
+                                { x: Math.random() * 6 - 3, y: Math.random() * 6 - 3 }
+                            ));
+                        }
+                    }
+                });
+                
+                // Enemies vs player
+                enemies.forEach(enemy => {
+                    const dx = enemy.x - player.x;
+                    const dy = enemy.y - player.y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < enemy.radius + player.radius) {
+                        player.health -= enemy.damage;
+                        enemy.health = 0;
+                        
+                        // Reset combo on hit
+                        combo = 0;
+                        comboTimer = 0;
+                        
+                        // Collision effect
+                        for (let i = 0; i < 15; i++) {
+                            particles.push(new Particle(
+                                player.x, player.y, '#ff6600',
+                                { x: Math.random() * 10 - 5, y: Math.random() * 10 - 5 }
+                            ));
+                        }
+                    }
+                });
+            }
+            
+            // Power cells vs player
+            powerCells.forEach((cell, index) => {
+                const dx = cell.x - player.x;
+                const dy = cell.y - player.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                
+                if (distance < cell.radius + player.radius) {
+                    player.power = Math.min(player.power + cell.value, player.maxPower);
+                    powerCells.splice(index, 1);
+                    addScore(5);
+                    
+                    // Collection effect
+                    for (let i = 0; i < 8; i++) {
+                        particles.push(new Particle(
+                            cell.x, cell.y, '#00ff00',
+                            { x: Math.random() * 4 - 2, y: Math.random() * 4 - 2 }
+                        ));
+                    }
+                }
+            });
+        }
+        
+        function updatePlayer() {
+            // Movement
+            if (keys['w'] || keys['arrowup']) player.y -= player.speed;
+            if (keys['s'] || keys['arrowdown']) player.y += player.speed;
+            if (keys['a'] || keys['arrowleft']) player.x -= player.speed;
+            if (keys['d'] || keys['arrowright']) player.x += player.speed;
+            
+            // Boundaries
+            player.x = Math.max(player.radius, Math.min(canvas.width - player.radius, player.x));
+            player.y = Math.max(player.radius, Math.min(canvas.height - player.radius, player.y));
+            
+            // Shooting
+            if (mouse.clicked || keys['space']) {
+                shoot();
+            }
+            
+            // Special abilities
+            if (keys['x'] && player.empCooldown <= 0 && player.power >= 25) {
+                empBlast();
+                keys['x'] = false; // Prevent rapid fire
+            }
+            if (keys['n'] && player.shieldCooldown <= 0 && !player.shieldActive) {
+                activateShield();
+                keys['n'] = false; // Prevent rapid activation
+            }
+            
+            // Update cooldowns
+            if (player.empCooldown > 0) player.empCooldown--;
+            if (player.shieldCooldown > 0) player.shieldCooldown--;
+            
+            // Update shield
+            if (player.shieldActive) {
+                player.shieldDuration--;
+                if (player.shieldDuration <= 0) {
+                    player.shieldActive = false;
+                }
+            }
+            
+            // Update combo timer
+            if (comboTimer > 0) {
+                comboTimer--;
+                if (comboTimer === 0) {
+                    combo = 0;
+                }
+            }
+            
+            // Power regeneration
+            player.power = Math.min(player.power + 0.05, player.maxPower);
+            
+            // Check game over
+            if (player.health <= 0) {
+                gameRunning = false;
+                document.getElementById('finalScore').textContent = score;
+                if (score > parseInt(localStorage.getItem('lightningShooterHighScore') || 0)) {
+                    document.getElementById('highScoreMessage').textContent = '🏆 NEW HIGH SCORE! 🏆';
+                } else {
+                    document.getElementById('highScoreMessage').textContent = `High Score: ${highScore}`;
+                }
+                document.getElementById('gameOver').style.display = 'block';
+            }
+        }
+        
+        function drawPlayer() {
+            // Shield effect
+            if (player.shieldActive) {
+                ctx.strokeStyle = '#00ffff';
+                ctx.lineWidth = 3;
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = '#00ffff';
+                ctx.beginPath();
+                ctx.arc(player.x, player.y, player.radius + 15, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            
+            // Player body
+            ctx.fillStyle = '#00ffff';
+            ctx.shadowBlur = 20;
+            ctx.shadowColor = '#00ffff';
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Aim line
+            ctx.strokeStyle = 'rgba(0, 255, 255, 0.3)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash([5, 5]);
+            ctx.beginPath();
+            ctx.moveTo(player.x, player.y);
+            const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+            ctx.lineTo(player.x + Math.cos(angle) * 50, player.y + Math.sin(angle) * 50);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.shadowBlur = 0;
+        }
+        
+        function updateUI() {
+            document.getElementById('score').textContent = score.toLocaleString();
+            document.getElementById('highScore').textContent = highScore.toLocaleString();
+            document.getElementById('wave').textContent = wave;
+            document.getElementById('powerFill').style.width = (player.power / player.maxPower * 100) + '%';
+            document.getElementById('healthFill').style.width = (player.health / player.maxHealth * 100) + '%';
+            
+            // Update combo display
+            if (combo > 1) {
+                document.getElementById('comboDisplay').style.display = 'block';
+                document.getElementById('combo').textContent = combo;
+                // Pulse effect for high combos
+                if (combo >= 5) {
+                    document.getElementById('comboDisplay').style.fontSize = (18 + Math.sin(Date.now() / 100) * 2) + 'px';
+                }
+            } else {
+                document.getElementById('comboDisplay').style.display = 'none';
+            }
+        }
+        
+        function drawBackground() {
+            // Grid effect
+            ctx.strokeStyle = 'rgba(0, 255, 255, 0.05)';
+            ctx.lineWidth = 1;
+            const gridSize = 50;
+            
+            for (let x = 0; x < canvas.width; x += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, canvas.height);
+                ctx.stroke();
+            }
+            
+            for (let y = 0; y < canvas.height; y += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(canvas.width, y);
+                ctx.stroke();
+            }
+        }
+        
+        function gameLoop() {
+            if (!gameRunning) return;
+            
+            // Clear canvas
+            ctx.fillStyle = 'rgba(5, 8, 17, 0.1)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            drawBackground();
+            
+            // Update wave timer
+            if (waveTimer > 0) {
+                waveTimer--;
+                ctx.fillStyle = '#00ffff';
+                ctx.font = '30px Arial';
+                ctx.textAlign = 'center';
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = '#00ffff';
+                ctx.fillText(`Wave ${wave} Starting...`, canvas.width / 2, canvas.height / 2);
+                ctx.shadowBlur = 0;
+                
+                if (waveTimer === 1) {
+                    spawnWave();
+                }
+            }
+            
+            // Update and draw game objects
+            updatePlayer();
+            
+            // Update bullets
+            bullets.forEach((bullet, index) => {
+                bullet.update();
+                if (bullet.isOffScreen()) {
+                    bullets.splice(index, 1);
+                }
+            });
+            
+            // Update enemy bullets
+            enemyBullets.forEach((bullet, index) => {
+                bullet.update();
+                if (bullet.isOffScreen()) {
+                    enemyBullets.splice(index, 1);
+                }
+            });
+            
+            // Update enemies
+            enemies.forEach(enemy => enemy.update());
+            
+            // Update power cells
+            powerCells.forEach(cell => cell.update());
+            
+            // Update particles
+            particles = particles.filter(particle => {
+                particle.update();
+                return particle.life > 0;
+            });
+            
+            // Update lightning chains
+            lightningChains = lightningChains.filter(chain => {
+                chain.update();
+                return chain.life > 0;
+            });
+            
+            // Check collisions
+            checkCollisions();
+            
+            // Draw everything
+            particles.forEach(particle => particle.draw());
+            powerCells.forEach(cell => cell.draw());
+            bullets.forEach(bullet => bullet.draw());
+            enemyBullets.forEach(bullet => bullet.draw());
+            enemies.forEach(enemy => enemy.draw());
+            drawPlayer();
+            
+            // Update UI
+            updateUI();
+            
+            requestAnimationFrame(gameLoop);
+        }
+        
+        function restartGame() {
+            // Reset game state
+            gameRunning = true;
+            score = 0;
+            combo = 0;
+            comboTimer = 0;
+            wave = 1;
+            waveEnemies = 5;
+            player.health = player.maxHealth;
+            player.power = player.maxPower;
+            player.x = canvas.width / 2;
+            player.y = canvas.height / 2;
+            player.empCooldown = 0;
+            player.shieldCooldown = 0;
+            player.shieldActive = false;
+            
+            // Clear arrays
+            bullets.length = 0;
+            enemies.length = 0;
+            enemyBullets.length = 0;
+            powerCells.length = 0;
+            particles.length = 0;
+            lightningChains.length = 0;
+            
+            // Hide game over screen
+            document.getElementById('gameOver').style.display = 'none';
+            
+            // Start first wave
+            waveTimer = 180;
+            
+            // Restart game loop
+            gameLoop();
+        }
+        
+        // Start game
+        document.getElementById('highScore').textContent = highScore.toLocaleString();
+        waveTimer = 180;
+        gameLoop();
+    </script>
+</body>
+</html>
